@@ -1,106 +1,172 @@
 
-name: Build PirozhokVisuals
+name: Build mod
 
 on:
   push:
-    branches:
-      - main
-      - master
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build PirozhokVisuals
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Java 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
-      - name: Extract source archives
+      - name: Assemble project from the three ZIP parts
         shell: bash
         run: |
-          mkdir -p extracted
+          set -Eeuo pipefail
+          mkdir -p assembled
 
-          shopt -s nullglob
-          archives=(PirozhokVisuals-GitHub-final-part*.zip)
+          mapfile -d '' archives < <(
+            find . -maxdepth 1 -type f \
+              -name 'PirozhokVisuals-part*-v6.zip' \
+              -print0 | sort -zV
+          )
 
-          if [ ${#archives[@]} -eq 0 ]; then
-            echo "ERROR: Source ZIP archives not found!"
+          if [[ "${#archives[@]}" -ne 3 ]]; then
+            echo "::error::Expected exactly 3 ZIP files; found ${#archives[@]}."
+            printf 'Found: %s\n' "${archives[@]}"
             exit 1
           fi
 
-          for archive in "${archives[@]}"; do
-            unzip -o "$archive" -d extracted
-          done
+          python3 - <<'PY'
+          import hashlib
+          import pathlib
+          import zipfile
 
-      - name: Find Gradle project
-        shell: bash
-        run: |
-          GRADLEW=$(find extracted -type f -name gradlew | head -n 1)
+          root = pathlib.Path('assembled').resolve()
+          seen = {}
 
-          if [ -z "$GRADLEW" ]; then
-            echo "ERROR: gradlew not found!"
-            exit 1
-          fi
+          archives = sorted(
+              pathlib.Path('.').glob('PirozhokVisuals-part*-v6.zip')
+          )
 
-          PROJECT_DIR=$(dirname "$GRADLEW")
+          for archive in archives:
+              print(f'::group::Unpacking {archive.name}')
 
-          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-            echo "ERROR: Gradle settings file not found!"
-            exit 1
-          fi
+              with zipfile.ZipFile(archive) as zf:
+                  for item in zf.infolist():
+                      if item.is_dir():
+                          continue
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          chmod +x "$GRADLEW"
+                      rel = pathlib.PurePosixPath(item.filename)
 
-      - name: Fix PirozhokCosmetics compilation error
-        working-directory: .
-        shell: bash
-        run: |
-          FILE=$(find "$PROJECT_DIR" -type f -name PirozhokCosmetics.java | head -n 1)
+                      if rel.is_absolute() or '..' in rel.parts:
+                          raise SystemExit(
+                              f'Unsafe archive path: {item.filename}'
+                          )
 
-          if [ -z "$FILE" ]; then
-            echo "ERROR: PirozhokCosmetics.java not found!"
-            exit 1
-          fi
+                      dest = root.joinpath(*rel.parts)
 
-          sed -i 's/(int) density.get()/density.get().intValue()/' "$FILE"
+                      if root not in dest.resolve().parents:
+                          raise SystemExit(
+                              f'Archive path escapes destination: {item.filename}'
+                          )
 
-          echo "Fixed file: $FILE"
-          grep -n "int count" "$FILE"
+                      data = zf.read(item)
+                      digest = hashlib.sha256(data).hexdigest()
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+                      old = seen.get(item.filename)
 
-      - name: Build mod
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: ./gradlew clean build --no-daemon
+                      if old is not None and old != digest:
+                          raise SystemExit(
+                              f'Conflicting copies of {item.filename}'
+                          )
 
-      - name: Verify JAR files
-        working-directory: ${{ env.PROJECT_DIR }}
-        shell: bash
-        run: |
-          find build/libs -maxdepth 1 -type f -name "*.jar" -print
+                      if old is None:
+                          dest.parent.mkdir(
+                              parents=True,
+                              exist_ok=True
+                          )
+                          dest.write_bytes(data)
+                          seen[item.filename] = digest
 
-          if ! find build/libs -maxdepth 1 -type f -name "*.jar" | grep -q .; then
-            echo "ERROR: No JAR files generated!"
-            exit 1
-          fi
+              print(f'Unpacked {archive.name}')
+              print('::endgroup::')
 
-      - name: Upload build artifacts
+          project = root / 'PirozhokVisuals'
+
+          required = [
+              'gradlew',
+              'gradle/wrapper/gradle-wrapper.jar',
+              'build.gradle',
+              'settings.gradle',
+              'gradle.properties',
+              'libs/mcef.jar'
+          ]
+
+          missing = [
+              p for p in required
+              if not (project / p).is_file()
+          ]
+
+          if missing:
+              raise SystemExit(
+                  'Missing required project files: '
+                  + ', '.join(missing)
+              )
+
+          (project / 'gradlew').chmod(0o755)
+
+          print(f'Assembled {len(seen)} files into {project}')
+          PY
+
+          echo '--- Extracted project files ---'
+          find assembled/PirozhokVisuals -type f | sort
+
+      - name: Upload unpacked project (visible download)
         uses: actions/upload-artifact@v4
         with:
-          name: PirozhokVisuals-build
-          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
+          name: PirozhokVisuals-unpacked-source
+          path: assembled/PirozhokVisuals/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Build mod
+        working-directory: assembled/PirozhokVisuals
+        run: ./gradlew clean build --no-daemon --stacktrace
+
+      - name: Prepare release JAR artifact
+        shell: bash
+        working-directory: assembled/PirozhokVisuals
+        run: |
+          set -Eeuo pipefail
+
+          mkdir -p "$GITHUB_WORKSPACE/artifact"
+
+          find build/libs \
+            -maxdepth 1 \
+            -type f \
+            -name '*.jar' \
+            ! -name '*-sources.jar' \
+            -print \
+            -exec cp {} "$GITHUB_WORKSPACE/artifact/" \;
+
+          if ! compgen -G "$GITHUB_WORKSPACE/artifact/*.jar" >/dev/null; then
+            echo '::error::No mod JAR was found in build/libs'
+            exit 1
+          fi
+
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: PirozhokVisuals
+          path: artifact/*.jar
+          if-no-files-found: error
+          retention-days: 30
