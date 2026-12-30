@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Minecraft Mod
+    name: Build PirozhokVisuals
     runs-on: ubuntu-latest
 
     steps:
@@ -40,7 +40,6 @@ jobs:
           fi
 
           for archive in "${archives[@]}"; do
-            echo "Extracting: $archive"
             unzip -o "$archive" -d extracted
           done
 
@@ -51,7 +50,6 @@ jobs:
 
           if [ -z "$GRADLEW" ]; then
             echo "ERROR: gradlew not found!"
-            find extracted -maxdepth 5 -type f | head -n 100
             exit 1
           fi
 
@@ -65,7 +63,21 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           chmod +x "$GRADLEW"
 
-          echo "Project directory: $PROJECT_DIR"
+      - name: Fix PirozhokCosmetics compilation error
+        working-directory: .
+        shell: bash
+        run: |
+          FILE=$(find "$PROJECT_DIR" -type f -name PirozhokCosmetics.java | head -n 1)
+
+          if [ -z "$FILE" ]; then
+            echo "ERROR: PirozhokCosmetics.java not found!"
+            exit 1
+          fi
+
+          sed -i 's/(int) density.get()/density.get().intValue()/' "$FILE"
+
+          echo "Fixed file: $FILE"
+          grep -n "int count" "$FILE"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -76,12 +88,12 @@ jobs:
 
       - name: Verify JAR files
         working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
         run: |
-          echo "Build output:"
           find build/libs -maxdepth 1 -type f -name "*.jar" -print
 
           if ! find build/libs -maxdepth 1 -type f -name "*.jar" | grep -q .; then
-            echo "ERROR: No JAR files were generated!"
+            echo "ERROR: No JAR files generated!"
             exit 1
           fi
 
