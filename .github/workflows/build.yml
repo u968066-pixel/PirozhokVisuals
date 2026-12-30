@@ -1,36 +1,60 @@
+
 name: Build PirozhokVisuals
 
 on:
+  push:
+    branches: ["main"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Download repository
         uses: actions/checkout@v4
 
-      - name: Extract source
+      - name: Find and extract source archives
+        shell: bash
         run: |
-          mkdir -p source
-          unzip -o PirozhokVisuals-source-part1.zip -d source
-          unzip -o PirozhokVisuals-source-part2.zip -d source
+          set -e
+          mkdir -p extracted
 
-      - name: Setup Java
+          find . -name "PirozhokVisuals-source-part1.zip" -exec cp {} extracted/part1.zip \;
+          find . -name "PirozhokVisuals-source-part2.zip" -exec cp {} extracted/part2.zip \;
+
+          unzip -oq extracted/part1.zip -d extracted/source
+          unzip -oq extracted/part2.zip -d extracted/source
+
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: "21"
+
+      - name: Find Gradle project
+        shell: bash
+        run: |
+          PROJECT=$(find extracted/source -name gradlew -type f -print -quit)
+          if [ -z "$PROJECT" ]; then
+            echo "gradlew not found!"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
       - name: Build mod
+        shell: bash
         run: |
-          cd source/PirozhokVisuals
+          cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew build
+          ./gradlew --no-daemon remapJar
 
-      - name: Upload JAR
+      - name: Upload mod
         uses: actions/upload-artifact@v4
         with:
           name: PirozhokVisuals-build
-          path: source/PirozhokVisuals/build/libs/*.jar
+          path: "**/build/libs/*remap*.jar"
+          if-no-files-found: error
