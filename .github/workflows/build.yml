@@ -3,7 +3,7 @@ name: Build PirozhokVisuals
 
 on:
   push:
-    branches: ["main"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,22 +14,25 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Find and extract source archives
+      - name: Extract source archives
         shell: bash
         run: |
-          set -e
-          mkdir -p extracted
+          set -euo pipefail
+          mkdir -p extracted/source
 
-          find . -name "PirozhokVisuals-source-part1.zip" -exec cp {} extracted/part1.zip \;
-          find . -name "PirozhokVisuals-source-part2.zip" -exec cp {} extracted/part2.zip \;
+          PART1=$(find . -name "PirozhokVisuals-source-part1.zip" -print -quit)
+          PART2=$(find . -name "PirozhokVisuals-source-part2.zip" -print -quit)
 
-          unzip -oq extracted/part1.zip -d extracted/source
-          unzip -oq extracted/part2.zip -d extracted/source
+          test -n "$PART1" || { echo "Part 1 missing"; exit 1; }
+          test -n "$PART2" || { echo "Part 2 missing"; exit 1; }
 
-      - name: Set up Java
+          unzip -oq "$PART1" -d extracted/source
+          unzip -oq "$PART2" -d extracted/source
+
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,23 +41,47 @@ jobs:
       - name: Find Gradle project
         shell: bash
         run: |
-          PROJECT=$(find extracted/source -name gradlew -type f -print -quit)
+          PROJECT=$(find extracted/source -type f -name gradlew -print -quit)
+
           if [ -z "$PROJECT" ]; then
-            echo "gradlew not found!"
+            echo "ERROR: gradlew not found"
+            find extracted/source -maxdepth 4 -type f | head -100
             exit 1
           fi
+
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+          echo "Found project: $PROJECT"
 
       - name: Build mod
         shell: bash
         run: |
+          set -o pipefail
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew --no-daemon remapJar
+          ./gradlew --no-daemon build
+
+      - name: Find generated JAR
+        shell: bash
+        run: |
+          echo "Searching for generated JAR files..."
+          find "$PROJECT_DIR" -type f -name "*.jar" \
+            -path "*/build/libs/*" -print
+
+          mkdir -p "$GITHUB_WORKSPACE/output"
+
+          find "$PROJECT_DIR" -type f -name "*.jar" \
+            -path "*/build/libs/*" \
+            ! -name "*-sources.jar" \
+            -exec cp {} "$GITHUB_WORKSPACE/output/" \;
+
+          if [ -z "$(find output -type f -name "*.jar" -print -quit)" ]; then
+            echo "ERROR: Gradle did not generate a JAR"
+            exit 1
+          fi
 
       - name: Upload mod
         uses: actions/upload-artifact@v4
         with:
           name: PirozhokVisuals-build
-          path: "**/build/libs/*remap*.jar"
+          path: output/*.jar
           if-no-files-found: error
