@@ -3,11 +3,17 @@ name: Build PirozhokVisuals
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build Minecraft Mod
     runs-on: ubuntu-latest
 
     steps:
@@ -19,24 +25,72 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+
+      - name: Install unzip
+        run: sudo apt-get update && sudo apt-get install -y unzip
 
       - name: Extract source archives
+        shell: bash
         run: |
-          for archive in PirozhokVisuals-GitHub-final-part*.zip; do
-            if [ -f "$archive" ]; then
-              unzip -o "$archive" -d .
-            fi
+          mkdir -p extracted
+
+          shopt -s nullglob
+          archives=(PirozhokVisuals-GitHub-final-part*.zip)
+
+          if [ ${#archives[@]} -eq 0 ]; then
+            echo "ERROR: Source ZIP archives not found!"
+            exit 1
+          fi
+
+          for archive in "${archives[@]}"; do
+            echo "Extracting: $archive"
+            unzip -o "$archive" -d extracted
           done
 
-      - name: Grant execute permission
-        run: chmod +x gradlew
+      - name: Find Gradle project
+        shell: bash
+        run: |
+          GRADLEW=$(find extracted -type f -name gradlew | head -n 1)
+
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: gradlew not found!"
+            echo "Contents of extracted directory:"
+            find extracted -maxdepth 4 -type f | head -n 100
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLEW")
+
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "ERROR: Gradle settings file not found!"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          chmod +x "$GRADLEW"
+
+          echo "Gradle project found: $PROJECT_DIR"
 
       - name: Build mod
-        run: ./gradlew build --no-daemon
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ./gradlew clean build --no-daemon
+
+      - name: Verify JAR files
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          echo "Build output:"
+          find build/libs -maxdepth 1 -type f -name "*.jar" -print
+
+          if ! find build/libs -maxdepth 1 -type f -name "*.jar" | grep -q .; then
+            echo "ERROR: No JAR files were generated!"
+            exit 1
+          fi
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: PirozhokVisuals-build
-          path: build/libs/*.jar
+          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
           if-no-files-found: error
+          retention-days: 14
