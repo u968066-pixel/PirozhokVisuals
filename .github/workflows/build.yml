@@ -1,26 +1,36 @@
-name: Build mod
+name: Build PirozhokVisuals
+
 on:
-  push:
   workflow_dispatch:
+
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract source
         run: |
-          for f in PV-*.zip; do unzip -q -o "$f"; done
-      - uses: actions/setup-java@v4
+          mkdir -p source
+          unzip -o PirozhokVisuals-source-part1.zip -d source
+          unzip -o PirozhokVisuals-source-part2.zip -d source
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build
-        working-directory: PirozhokVisuals
+          java-version: '21'
+
+      - name: Build mod
         run: |
+          cd source/PirozhokVisuals
           chmod +x gradlew
-          ./gradlew remapJar --no-daemon --stacktrace
-      - uses: actions/upload-artifact@v4
+          ./gradlew build
+
+      - name: Upload JAR
+        uses: actions/upload-artifact@v4
         with:
-          name: PirozhokVisuals
-          path: PirozhokVisuals/build/libs/*.jar
+          name: PirozhokVisuals-build
+          path: source/PirozhokVisuals/build/libs/*.jar
