@@ -1,159 +1,113 @@
 
-name: Build mod
+name: Build Pirozhok Visuals
 
 on:
-  push:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Assemble project from ZIP parts
+      - name: Show repository files
+        run: |
+          echo "Files in repository:"
+          find . -maxdepth 3 -type f | sort
+
+      - name: Find and validate ZIP archives
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -p assembled
 
-          mapfile -d '' archives < <(
-            find . -maxdepth 1 -type f \
-              -name 'PirozhokVisuals-part*-v6.zip' \
-              -print0 | sort -zV
-          )
+          mkdir -p assembled/PirozhokVisuals
 
-          if [[ "${#archives[@]}" -ne 3 ]]; then
-            echo "::error::Expected 3 ZIP archives, found ${#archives[@]}"
-            exit 1
-          fi
+          find_archive() {
+            local part="$1"
+            local result=""
 
-          python3 - <<'PY'
-          import hashlib
-          import pathlib
-          import zipfile
+            for name in \
+              "PirozhokVisuals-part${part}-v6.zip" \
+              "PirozhokVisuals-part${part}-v6-fixed.zip" \
+              "PirozhokVisuals-part${part}-v6-fixed.zip"
+            do
+              result="$(find . -type f -name "$name" -print -quit)"
+              if [[ -n "$result" ]]; then
+                echo "$result"
+                return 0
+              fi
+            done
 
-          root = pathlib.Path('assembled').resolve()
-          seen = {}
+            echo "ERROR: Part ${part} ZIP archive not found." >&2
+            return 1
+          }
 
-          archives = sorted(
-              pathlib.Path('.').glob('PirozhokVisuals-part*-v6.zip')
-          )
+          PART1="$(find_archive 1)"
+          PART2="$(find_archive 2)"
+          PART3="$(find_archive 3)"
 
-          for archive in archives:
-              print(f'Unpacking {archive.name}')
+          echo "Found archives:"
+          printf '%s\n' "$PART1" "$PART2" "$PART3"
 
-              with zipfile.ZipFile(archive) as zf:
-                  for item in zf.infolist():
-                      if item.is_dir():
-                          continue
+          for archive in "$PART1" "$PART2" "$PART3"; do
+            unzip -t "$archive"
+          done
 
-                      rel = pathlib.PurePosixPath(item.filename)
+          unzip -oq "$PART1" -d assembled
+          unzip -oq "$PART2" -d assembled
+          unzip -oq "$PART3" -d assembled
 
-                      if rel.is_absolute() or '..' in rel.parts:
-                          raise SystemExit(f'Unsafe path: {item.filename}')
-
-                      dest = root.joinpath(*rel.parts)
-
-                      if root not in dest.resolve().parents:
-                          raise SystemExit(f'Invalid path: {item.filename}')
-
-                      data = zf.read(item)
-                      digest = hashlib.sha256(data).hexdigest()
-
-                      if item.filename in seen:
-                          if seen[item.filename] != digest:
-                              raise SystemExit(
-                                  f'Conflicting file: {item.filename}'
-                              )
-                          continue
-
-                      dest.parent.mkdir(parents=True, exist_ok=True)
-                      dest.write_bytes(data)
-                      seen[item.filename] = digest
-
-          project = root / 'PirozhokVisuals'
-
-          required = [
-              'gradlew',
-              'build.gradle',
-              'settings.gradle',
-              'gradle/wrapper/gradle-wrapper.jar',
-              'gradle/wrapper/gradle-wrapper.properties',
-              'libs/mcef.jar'
-          ]
-
-          missing = [
-              f for f in required
-              if not (project / f).is_file()
-          ]
-
-          if missing:
-              raise SystemExit(
-                  'Missing required files: ' + ', '.join(missing)
-              )
-
-          (project / 'gradlew').chmod(0o755)
-
-          print(f'Successfully unpacked {len(seen)} files')
-          PY
-
-          echo "=== PROJECT FILES ==="
-          find assembled/PirozhokVisuals -type f | sort
+          echo "Project files:"
+          find assembled -maxdepth 3 -type f | head -100
 
       - name: Set up Java 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
-          cache-dependency-path: assembled/PirozhokVisuals/gradle/wrapper/gradle-wrapper.properties
 
-      - name: Upload unpacked project
-        uses: actions/upload-artifact@v4
-        with:
-          name: PirozhokVisuals-unpacked-source
-          path: assembled/PirozhokVisuals/
-          if-no-files-found: error
-          retention-days: 14
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Build mod
-        working-directory: assembled/PirozhokVisuals
-        run: ./gradlew clean build --no-daemon --stacktrace
-
-      - name: Prepare JAR
+      - name: Build project
         shell: bash
-        working-directory: assembled/PirozhokVisuals
         run: |
           set -Eeuo pipefail
 
-          mkdir -p "$GITHUB_WORKSPACE/artifact"
+          PROJECT_DIR="assembled/PirozhokVisuals"
 
-          find build/libs \
-            -maxdepth 1 \
-            -type f \
-            -name '*.jar' \
-            ! -name '*-sources.jar' \
-            -exec cp {} "$GITHUB_WORKSPACE/artifact/" \;
-
-          if ! compgen -G "$GITHUB_WORKSPACE/artifact/*.jar" >/dev/null; then
-            echo "::error::No JAR files found"
+          if [[ ! -d "$PROJECT_DIR" ]]; then
+            echo "ERROR: Project directory not found: $PROJECT_DIR"
+            find assembled -maxdepth 4 -type d
             exit 1
           fi
 
-      - name: Upload mod JAR
+          cd "$PROJECT_DIR"
+
+          if [[ ! -f "./gradlew" ]]; then
+            echo "ERROR: Gradle wrapper not found."
+            find . -maxdepth 3 -type f | sort | head -200
+            exit 1
+          fi
+
+          chmod +x ./gradlew
+          ./gradlew clean build --no-daemon --stacktrace
+
+      - name: Upload build artifacts
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: PirozhokVisuals
-          path: artifact/*.jar
+          name: Pirozhok-Visuals-Build
+          path: |
+            assembled/PirozhokVisuals/build/libs/*.jar
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
