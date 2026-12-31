@@ -1,113 +1,49 @@
-
-name: Build Pirozhok Visuals
-
+name: Build mod
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
-
-permissions:
-  contents: read
-
+  workflow_dispatch:
 jobs:
   build:
-    runs-on: ubuntu-latest
-
+    runs-on: ubuntu-22.04
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Show repository files
-        run: |
-          echo "Files in repository:"
-          find . -maxdepth 3 -type f | sort
-
-      - name: Find and validate ZIP archives
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-
-          mkdir -p assembled/PirozhokVisuals
-
-          find_archive() {
-            local part="$1"
-            local result=""
-
-            for name in \
-              "PirozhokVisuals-part${part}-v6.zip" \
-              "PirozhokVisuals-part${part}-v6-fixed.zip" \
-              "PirozhokVisuals-part${part}-v6-fixed.zip"
-            do
-              result="$(find . -type f -name "$name" -print -quit)"
-              if [[ -n "$result" ]]; then
-                echo "$result"
-                return 0
-              fi
-            done
-
-            echo "ERROR: Part ${part} ZIP archive not found." >&2
-            return 1
-          }
-
-          PART1="$(find_archive 1)"
-          PART2="$(find_archive 2)"
-          PART3="$(find_archive 3)"
-
-          echo "Found archives:"
-          printf '%s\n' "$PART1" "$PART2" "$PART3"
-
-          for archive in "$PART1" "$PART2" "$PART3"; do
-            unzip -t "$archive"
-          done
-
-          unzip -oq "$PART1" -d assembled
-          unzip -oq "$PART2" -d assembled
-          unzip -oq "$PART3" -d assembled
-
-          echo "Project files:"
-          find assembled -maxdepth 3 -type f | head -100
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build project
-        shell: bash
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unpack ZIP parts
         run: |
-          set -Eeuo pipefail
-
-          PROJECT_DIR="assembled/PirozhokVisuals"
-
-          if [[ ! -d "$PROJECT_DIR" ]]; then
-            echo "ERROR: Project directory not found: $PROJECT_DIR"
-            find assembled -maxdepth 4 -type d
-            exit 1
-          fi
-
-          cd "$PROJECT_DIR"
-
-          if [[ ! -f "./gradlew" ]]; then
-            echo "ERROR: Gradle wrapper not found."
-            find . -maxdepth 3 -type f | sort | head -200
-            exit 1
-          fi
-
-          chmod +x ./gradlew
-          ./gradlew clean build --no-daemon --stacktrace
-
-      - name: Upload build artifacts
-        if: success()
-        uses: actions/upload-artifact@v4
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/src"
+          mapfile -d '' zips < <(find . -path ./.git -prune -o -type f -iname '*.zip' -print0 | sort -z -V)
+          if [ "${#zips[@]}" -eq 0 ]; then echo "::error::No ZIP archives found"; exit 1; fi
+          for z in "${zips[@]}"; do
+            echo "Unpacking $z"
+            part="$(mktemp -d)"
+            unzip -q "$z" -d "$part"
+            while IFS= read -r -d '' f; do
+              rel="${f#"$part"/}"
+              dst="$RUNNER_TEMP/src/$rel"
+              if [ -e "$dst" ] && ! cmp -s "$f" "$dst"; then
+                echo "::error::$rel differs between archives (last: $z). Remove old ZIP versions."
+                exit 1
+              fi
+              mkdir -p "$(dirname "$dst")"
+              cp "$f" "$dst"
+            done < <(find "$part" -type f -print0)
+          done
+      - name: Build
+        run: |
+          set -euo pipefail
+          mapfile -t found < <(find "$RUNNER_TEMP/src" -type f -name gradlew)
+          if [ "${#found[@]}" -ne 1 ]; then echo "::error::Expected one gradlew, found ${#found[@]}"; exit 1; fi
+          cd "$(dirname "${found[0]}")"
+          bash ./gradlew clean build --no-daemon --stacktrace
+          mkdir -p "$GITHUB_WORKSPACE/artifact"
+          find build/libs -name '*.jar' ! -name '*-sources.jar' -exec cp {} "$GITHUB_WORKSPACE/artifact/" \;
+      - uses: actions/upload-artifact@v4
         with:
-          name: Pirozhok-Visuals-Build
-          path: |
-            assembled/PirozhokVisuals/build/libs/*.jar
+          name: PirozhokVisuals
+          path: artifact/*.jar
           if-no-files-found: error
-          retention-days: 14
