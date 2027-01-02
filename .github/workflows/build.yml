@@ -19,14 +19,12 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
-        working-directory: PirozhokVisuals
 
       - name: Build with Gradle
         run: ./gradlew build
-        working-directory: PirozhokVisuals
 
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:
           name: PirozhokVisuals-jar
-          path: PirozhokVisuals/build/libs/*.jar
+          path: build/libs/*.jar
