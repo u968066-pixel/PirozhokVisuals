@@ -1,0 +1,142 @@
+plugins {
+    id 'fabric-loom' version '1.17-SNAPSHOT'
+    id 'maven-publish'
+}
+
+def infoFile = file("src/main/java/ru/pirozhok/pv/Info.java")
+def infoVersionMatcher = infoFile.text =~ /VERSION\s*=\s*"([^"]+)"/
+if (!infoVersionMatcher.find()) {
+    throw new GradleException("Could not read Info.VERSION from ${infoFile}")
+}
+
+version = infoVersionMatcher.group(1)
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+loom {
+    mods {
+        "pirozhokvisuals" {
+            sourceSet sourceSets.main
+        }
+    }
+    runs {
+        client {
+            client()
+            ideConfigGenerated = true
+            runDir "run"
+            vmArg "-Dfile.encoding=UTF-8"
+        }
+    }
+}
+
+fabricApi {
+    configureDataGeneration {
+        client = true
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { url 'https://jitpack.io' }
+}
+
+def discordPresence = "com.github.CrashSystemZ:jDRPC:v1.0.0"
+def mcefRuntimeJar = file("libs/mcef.jar")
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    implementation discordPresence
+    include discordPresence
+    compileOnly files(mcefRuntimeJar)
+    runtimeOnly "com.neovisionaries:nv-websocket-client:2.14"
+    // Minecraft ships JNA at runtime; it is only needed to compile the WinRT
+    // availability probe and must not be bundled into the mod.
+    compileOnly "net.java.dev.jna:jna-platform:5.15.0"
+    testImplementation platform("org.junit:junit-bom:5.11.4")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+// Resource inputs are declared explicitly in processResources below.
+sourceSets.main.resources.setSrcDirs([])
+
+processResources {
+    from("src/main/resources") {
+        exclude "META-INF/jars/**"
+    }
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", project.minecraft_version
+    inputs.property "loader_version", project.loader_version
+    filteringCharset "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "minecraft_version": project.minecraft_version,
+                "loader_version": project.loader_version,
+                "mod_name": "PirozhokVisuals",
+                "mod_description": "PirozhokVisuals - ${project.minecraft_version}"
+    }
+}
+
+tasks.register("auditFontAssets", Exec) {
+    group = "verification"
+    description = "Verifies generated Inter, Solar and Figma HUD MTSDF atlases"
+    inputs.dir("scripts/font-assets")
+    inputs.dir("src/main/resources/assets/pv/fonts/msdf")
+    inputs.files(
+            "src/main/java/ru/pirozhok/pv/utils/font/SolarIcons.java",
+            "src/main/java/ru/pirozhok/pv/utils/font/HudIcons.java")
+    commandLine "python", file("scripts/font-assets/audit_font_assets.py")
+}
+
+tasks.named("check") {
+    dependsOn tasks.named("auditFontAssets")
+}
+
+def targetJavaVersion = 21
+tasks.withType(JavaCompile).configureEach {
+    it.options.encoding = "UTF-8"
+    if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
+        it.options.release.set(targetJavaVersion)
+    }
+}
+
+java {
+    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
+    if (JavaVersion.current() < javaVersion) {
+        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+    withSourcesJar()
+}
+
+jar {
+    // MCEF starts its downloader before client entrypoints and before mixins on
+    // com.cinemamod.mcef.MCEF are guaranteed to be applied. Loaders that expose
+    // only the outer mod manifest, not the nested mcef.jar manifest, still need
+    // the pinned java-cef revision, so keep it on the outer artifact as well.
+    manifest {
+        attributes "java-cef-commit": "eaeb3d4370aa3526ee237ad1981ad59af3de4dd1"
+    }
+    from("LICENSE") {
+        rename { "${it}_${project.archives_base_name}" }
+    }
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
+
+publishing {
+    publications {
+        create('mavenJava', MavenPublication) {
+            artifactId = project.archives_base_name
+            from components.java
+        }
+    }
+    repositories {}
+}

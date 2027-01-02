@@ -1,0 +1,186 @@
+{
+  "ui.en": {
+    "sounds": [
+      {
+        "name": "pv:ui/en",
+        "stream": false
+      }
+    ]
+  },
+  "ui.dis": {
+    "sounds": [
+      {
+        "name": "pv:ui/dis",
+        "stream": false
+      }
+    ]
+  },
+  "ui.scroll": {
+    "sounds": [
+      {
+        "name": "pv:ui/scroll",
+        "stream": false
+      }
+    ]
+  },
+  "ui.slider": {
+    "sounds": [
+      {
+        "name": "pv:ui/slider",
+        "stream": false
+      }
+    ]
+  },
+  "ui.warn": {
+    "sounds": [
+      {
+        "name": "pv:ui/warn",
+        "stream": false
+      }
+    ]
+  },
+  "ui.event": {
+    "sounds": [
+      {
+        "name": "pv:ui/event",
+        "stream": false
+      }
+    ]
+  },
+  "ui.menu_open": {
+    "sounds": [
+      {
+        "name": "pv:ui/menu_open",
+        "stream": false
+      }
+    ]
+  },
+  "ui.menu_close": {
+    "sounds": [
+      {
+        "name": "pv:ui/menu_close",
+        "stream": false
+      }
+    ]
+  },
+  "hit.bell": {
+    "sounds": [
+      {
+        "name": "pv:hit/bell",
+        "stream": false
+      }
+    ]
+  },
+  "hit.magic": {
+    "sounds": [
+      {
+        "name": "pv:hit/magic",
+        "stream": false
+      }
+    ]
+  },
+  "hit.pew": {
+    "sounds": [
+      {
+        "name": "pv:hit/pew",
+        "stream": false
+      }
+    ]
+  },
+  "hit.run": {
+    "sounds": [
+      {
+        "name": "pv:hit/run",
+        "stream": false
+      }
+    ]
+  },
+  "hit.bonk": {
+    "sounds": [
+      {
+        "name": "pv:hit/bonk",
+        "stream": false
+      }
+    ]
+  },
+  "hit.hit1": {
+    "sounds": [
+      {
+        "name": "pv:hit/hit1",
+        "stream": false
+      }
+    ]
+  },
+  "hit.hit2": {
+    "sounds": [
+      {
+        "name": "pv:hit/hit2",
+        "stream": false
+      }
+    ]
+  },
+  "hit.hit3": {
+    "sounds": [
+      {
+        "name": "pv:hit/hit3",
+        "stream": false
+      }
+    ]
+  },
+  "hit.moan1": {
+    "sounds": [
+      {
+        "name": "pv:hit/moan1",
+        "stream": false
+      }
+    ]
+  },
+  "hit.moan2": {
+    "sounds": [
+      {
+        "name": "pv:hit/moan2",
+        "stream": false
+      }
+    ]
+  },
+  "hit.moan3": {
+    "sounds": [
+      {
+        "name": "pv:hit/moan3",
+        "stream": false
+      }
+    ]
+  },
+  "hit.moan4": {
+    "sounds": [
+      {
+        "name": "pv:hit/moan4",
+        "stream": false
+      }
+    ]
+  },
+  "hit.pop": {
+    "sounds": [
+      {
+        "name": "pv:hit/pop",
+        "stream": false
+      }
+    ]
+  },
+  "hit.uwu": {
+    "sounds": [
+      {
+        "name": "pv:hit/uwu",
+        "stream": false
+      }
+    ]
+  },
+  "kill.kill": {
+    "sounds": [
+      {
+        "name": "pv:kill/kill",
+        "stream": false
+      }
+    ]
+  }
+}

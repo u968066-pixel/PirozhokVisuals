@@ -1,0 +1,15 @@
+{
+  "format": "pirozhok-schematic-v1",
+  "description": "Пример небольшой платформы 3x3. Координаты относительно игрока.",
+  "blocks": [
+    {"x": 0, "y": 0, "z": 0, "block": "block.minecraft.stone"},
+    {"x": 1, "y": 0, "z": 0, "block": "block.minecraft.stone"},
+    {"x": 2, "y": 0, "z": 0, "block": "block.minecraft.stone"},
+    {"x": 0, "y": 0, "z": 1, "block": "block.minecraft.stone"},
+    {"x": 1, "y": 0, "z": 1, "block": "block.minecraft.stone"},
+    {"x": 2, "y": 0, "z": 1, "block": "block.minecraft.stone"},
+    {"x": 0, "y": 0, "z": 2, "block": "block.minecraft.stone"},
+    {"x": 1, "y": 0, "z": 2, "block": "block.minecraft.stone"},
+    {"x": 2, "y": 0, "z": 2, "block": "block.minecraft.stone"}
+  ]
+}
