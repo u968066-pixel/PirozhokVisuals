@@ -1,0 +1,56 @@
+name: Build mod
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unpack ZIP parts into open source code
+        run: |
+          set -euo pipefail
+          mapfile -d '' zips < <(find . -maxdepth 1 -type f -iname '*.zip' -print0 | sort -z -V)
+          if [ "${#zips[@]}" -eq 0 ]; then echo "No ZIP files, building the code in the repository"; exit 0; fi
+          if [ "${#zips[@]}" -lt 3 ]; then echo "::error::Upload all 3 ZIP parts, waiting for the rest"; exit 1; fi
+          all="$(mktemp -d)"
+          for z in "${zips[@]}"; do
+            part="$(mktemp -d)"
+            unzip -q "$z" -d "$part"
+            while IFS= read -r -d '' f; do
+              dst="$all/${f#"$part"/}"
+              if [ -e "$dst" ] && ! cmp -s "$f" "$dst"; then
+                echo "::error::${f#"$part"/} differs between archives. Remove old ZIP versions."
+                exit 1
+              fi
+              mkdir -p "$(dirname "$dst")"
+              cp "$f" "$dst"
+            done < <(find "$part" -type f -print0)
+          done
+          mapfile -t found < <(find "$all" -type f -name gradlew)
+          if [ "${#found[@]}" -ne 1 ]; then echo "::error::Expected one gradlew. Upload all 3 ZIP parts."; exit 1; fi
+          root="$(dirname "${found[0]}")"
+          rm -rf "$root/.github" src
+          cp -a "$root"/. .
+          rm -f -- "${zips[@]}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Unpack source code from ZIP parts"
+          git push
+      - name: Build
+        run: bash ./gradlew clean build --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PirozhokVisuals
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+          if-no-files-found: error
