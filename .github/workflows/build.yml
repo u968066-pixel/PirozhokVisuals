@@ -1,49 +1,32 @@
-name: Build mod
+name: Build PirozhokVisuals
+
 on:
   push:
+    branches: [ main, master ]
   workflow_dispatch:
+
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Unpack ZIP parts
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/src"
-          mapfile -d '' zips < <(find . -path ./.git -prune -o -type f -iname '*.zip' -print0 | sort -z -V)
-          if [ "${#zips[@]}" -eq 0 ]; then echo "::error::No ZIP archives found"; exit 1; fi
-          for z in "${zips[@]}"; do
-            echo "Unpacking $z"
-            part="$(mktemp -d)"
-            unzip -q "$z" -d "$part"
-            while IFS= read -r -d '' f; do
-              rel="${f#"$part"/}"
-              dst="$RUNNER_TEMP/src/$rel"
-              if [ -e "$dst" ] && ! cmp -s "$f" "$dst"; then
-                echo "::error::$rel differs between archives (last: $z). Remove old ZIP versions."
-                exit 1
-              fi
-              mkdir -p "$(dirname "$dst")"
-              cp "$f" "$dst"
-            done < <(find "$part" -type f -print0)
-          done
-      - name: Build
-        run: |
-          set -euo pipefail
-          mapfile -t found < <(find "$RUNNER_TEMP/src" -type f -name gradlew)
-          if [ "${#found[@]}" -ne 1 ]; then echo "::error::Expected one gradlew, found ${#found[@]}"; exit 1; fi
-          cd "$(dirname "${found[0]}")"
-          bash ./gradlew clean build --no-daemon --stacktrace
-          mkdir -p "$GITHUB_WORKSPACE/artifact"
-          find build/libs -name '*.jar' ! -name '*-sources.jar' -exec cp {} "$GITHUB_WORKSPACE/artifact/" \;
-      - uses: actions/upload-artifact@v4
+          java-version: 21
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+        working-directory: PirozhokVisuals
+
+      - name: Build with Gradle
+        run: ./gradlew build
+        working-directory: PirozhokVisuals
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
         with:
-          name: PirozhokVisuals
-          path: artifact/*.jar
-          if-no-files-found: error
+          name: PirozhokVisuals-jar
+          path: PirozhokVisuals/build/libs/*.jar
